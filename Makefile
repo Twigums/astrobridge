@@ -8,7 +8,8 @@ ACCELERATE_CONFIG ?= configs/accelerate_ddp.yaml
 	manifest captions cache stage1 eval stage2 publish infer \
 	eval-spectra \
 	eval-lc-prep eval-lc-generate eval-lc-score eval-lc-heads eval-lc-audit eval-lightcurve \
-	eval-image-captions collect-image-labels score-image-eval score-image-eval-debiased
+	eval-image-captions collect-image-labels score-image-eval score-image-eval-debiased \
+	attr-run attr-plot attr-demo
 
 # --- 0. Environment & Access Setup ---
 
@@ -118,3 +119,14 @@ score-image-eval-debiased:
 	@test -n "$(IN)" || (echo "Usage: make score-image-eval-debiased IN=outputs/eval/raw_generations/galaxy10_seed0_n150.json" && exit 1)
 	python -m eval.runners.score_image_eval_debiased --in $(IN)
 
+# 3d. Attribution Study (eval/attribution/README.md): which parts of each modality each model uses
+attr-run:
+	@test -n "$(MODALITY)" || (echo "Usage: make attr-run MODALITY=spectra|lightcurve|image [MODEL=paper|astrobridge|...] [ARGS=...]" && exit 1)
+	python scripts/20_attribution_run.py --modality $(MODALITY) --model $(or $(MODEL),paper) $(ARGS)
+
+attr-plot:
+	@test -n "$(MODALITY)" || (echo "Usage: make attr-plot MODALITY=spectra|lightcurve|image [ARGS=...]" && exit 1)
+	python scripts/21_attribution_plot.py --modality $(MODALITY) $(ARGS)
+
+attr-demo:
+	python scripts/22_attribution_demo.py $(ARGS)

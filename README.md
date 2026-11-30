@@ -248,6 +248,22 @@ Evaluates galaxy morphology descriptions and classification on the held-out **Ga
    ```
    See [`eval/README.md`](eval/README.md) for detailed documentation on the morphology classification metrics.
 
+
+---
+
+### 3.4 Attribution Study (which parts of each modality each model uses)
+Occlusion attribution for AstroBridge and the paper's baselines: hide one wavelength window, run of nights or patch of sky at a time and measure how far each model's answer moves. Method, settings and how to read the figures: [`eval/attribution/README.md`](eval/attribution/README.md); configuration: [`configs/attribution.yaml`](configs/attribution.yaml).
+
+```bash
+# Attribute every model the paper evaluated on a modality (GPU; resumable):
+make attr-run MODALITY=spectra          # also: lightcurve, image; MODEL=astrobridge for one model
+# Heatmaps, per-object maps and summaries for all models attributed on that modality:
+make attr-plot MODALITY=spectra
+# CPU-only preview of every figure, using toy data and planted-signal models:
+make attr-demo
+```
+*Output*: `outputs/attribution/<modality>/<task>/<target>/<model>/records.jsonl` and `.../figures/`.
+
 ---
 
 ## Repository Structure
@@ -256,6 +272,7 @@ Evaluates galaxy morphology descriptions and classification on the held-out **Ga
 astrobridge/
 ├── configs/                  # Training, data, modality, and model YAML configs
 ├── eval/                     # Light curve (v8 benchmark) & image evaluation package
+│   ├── attribution/          # Occlusion attribution study across modalities and models
 │   ├── datasets/             # Galaxy10 DECaLS, GZ vote fractions, and YSE loaders
 │   ├── metrics/              # Classification, group, soft vote-fraction, and LLM judge scorers
 │   ├── runners/              # Image and light curve evaluation runners
@@ -272,6 +289,7 @@ astrobridge/
 │   ├── 06_publish_model.py   # Upload checkpoint to Hugging Face Hub
 │   ├── 07_infer.py           # CLI inference on single objects
 │   ├── 10..15_*.py           # YSE v8 light curve benchmark suite
+│   ├── 20..22_attribution_*.py # Attribution study: run, plot, CPU demo
 │   ├── lightcurves/          # Gemini caption generator for ZTF light curves
 │   └── spectra/              # Gemini caption generator CLI for 1D spectra
 ├── src/

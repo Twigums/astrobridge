@@ -1,0 +1,180 @@
+# Occlusion-attribution study: which parts of each modality each model relies on.
+#
+# Read by scripts/20_attribution_run.py (one model x one modality per call) and
+# scripts/21_attribution_plot.py (figures for every model run on a modality). The method, the
+# outputs and how to read the figures are documented in eval/attribution/README.md.
+#
+# Every value can be overridden on the command line with a dotted key, e.g.
+#   python scripts/20_attribution_run.py --modality spectra --model astrobridge \
+#       attribution.spectra.window_angstrom=50 attribution.spectra.n_per_class=20
+attribution:
+  output_dir: outputs/attribution
+  seed: 0
+  # Perturbed copies scored per forward pass. One unperturbed copy is added to every batch so
+  # each window is compared with a clean score computed under identical batch conditions.
+  batch_size: 16
+  # Which class the signed (red/blue) maps explain: the model's own prediction on the clean input
+  # ("predicted") or the benchmark label ("true"). The unsigned heatmaps do not depend on this.
+  explain: predicted
+  caption_max_new_tokens: 160   # only used with --target caption
+  # Same system prompt for every model so the only difference between them is how the
+  # observation reaches the model.
+  system_prompt: "You are an astronomy assistant. Describe only what the provided observation supports."
+
+  spectra:
+    task: source                # a key under `tasks` below
+    # `--model paper` runs these in turn: every model Table 1a / Table 4 of the paper evaluated.
+    paper_models: [astrobridge, qwen35_9b_plot, gemma4_12b_plot, gemma4_12b_table, qwen38_27b_plot,
+                   muse_glimmer_30b_plot, gemma4_31b_plot, gemma4_31b_table]
+    n_per_class: 12
+    window_angstrom: 100.0      # observed-frame width of each occluded window
+    stride_angstrom: 100.0      # = width -> windows tile the spectrum without overlap
+    flank_pixels: 15            # pixels on each side used to anchor the interpolated fill
+    fill_noise: true            # add flank-matched noise so the fill looks like real data
+    # The paper's baseline renderers were given the raw arrays, which keep the -1 Å padding that
+    # AstroBridge-Data appends to most SDSS spectra (see README). false = every model sees the
+    # trimmed spectrum; true = reproduce the paper's baseline plots and text exactly.
+    untrimmed_baseline_views: false
+    text_points: 100            # samples in the text view, as in the paper's text baseline
+    plot_context: "The attached plot of flux versus observed-frame wavelength is the supplied observation."
+    text_context: "The text below is the supplied observation."
+    rest_frame: {lo: 900.0, hi: 10000.0, n_bins: 160}
+    min_coverage: 3             # heatmap cells covered by fewer objects are greyed out
+    tasks:
+      source:
+        benchmark: source_class
+        label_key: source_class
+        instruction: "Describe this observation, including relevant physical properties where they are supported."
+        # 1,285 of the 2,024 training captions contain "spectrum of a(n)"; in 545 the class word
+        # comes straight after it, in most others a subclass word does ("... of a starburst galaxy").
+        assistant_prefix: "This spectrum of a"
+        candidates: {GALAXY: " galaxy", QUASAR: " quasar"}
+        label_aliases: {QSO: QUASAR}
+      subclass:
+        benchmark: subclass
+        label_key: subclass
+        instruction: "Describe this observation, including relevant physical properties where they are supported."
+        assistant_prefix: "This spectrum of"
+        candidates:
+          STARFORMING: " a star-forming galaxy"
+          STARBURST: " a starburst galaxy"
+          BROADLINE: " a broadline"
+          AGN: " an active galactic nucleus"
+        label_aliases: {}
+
+  lightcurve:
+    paper_models: [astrobridge, qwen35_9b_plot, qwen35_9b_table, gemma4_12b_plot, gemma4_12b_table,
+                   gemma4_31b_plot, gemma4_31b_table]   # Table 1b / Table 5
+    n_per_class: 12             # YSE has only 15 SN Ibc
+    window_days: 10.0
+    bands: [1, 2]               # ATCAT band ids, occluded separately: 1 = g, 2 = r
+    phase: {lo: -60.0, hi: 240.0, width: 10.0}   # days relative to the brightest sampled point
+    min_coverage: 3
+    instruction: null           # null = the v8 benchmark prompt (eval.benchmark_protocol.V8_USER_PROMPT)
+    # AstroBridge's training captions end "... is consistent with the <class> class."
+    assistant_prefix: "This light curve is consistent with the"
+    candidates: {"SN Ia": " SN Ia class", "SN II": " SN II class", "SN Ibc": " SN Ibc class"}
+    plot_context: null          # null = eval.benchmark_protocol.CHART_CONTEXT
+    table_context: null         # null = eval.benchmark_protocol.TABLE_CONTEXT
+
+  image:
+    paper_models: [astrobridge, qwen35_9b_plot]   # Table 2 / Tables 7-8
+    n_per_class: 4              # x 10 Galaxy10 classes ("Cigar Shaped Smooth" has 8 test objects)
+    patch_frac: 0.1667          # occluded square, as a fraction of the image side
+    stride_frac: 0.0833         # half-patch stride -> 11 x 11 overlapping patches
+    fill_noise: true
+    # bands: native models see a Lupton RGB of the same grz cutout AstroBridge encodes, so every
+    #        model is occluded on the same sky. image_rgb: the paper's pre-rendered 256 px picture,
+    #        which covers a wider field than the 96 px cutout (maps are then not co-registered).
+    base_view: bands
+    render_size: 256
+    map_grid: 48                # resolution of the per-object attribution maps
+    instruction: null           # null = eval.datasets.image_galaxy10.REASONING_PROMPT
+    assistant_prefix: "Classification:"
+    candidates: null            # null = the ten Galaxy10 class names
+    plot_context: ""
+
+  # One entry per model. `family: astrobridge` loads the published fusion stack + LoRA; `family:
+  # native` loads an off-the-shelf model with AutoModelForImageTextToText and shows it the
+  # observation as a picture (`view: plot`) or as text (`view: table`). `color_slot` fixes each
+  # base model's colour in every figure; table views reuse their plot sibling's colour with a
+  # dashed line.
+  models:
+    astrobridge:
+      display_name: AstroBridge
+      family: astrobridge
+      repo_id: UniverseTBD/AstroBridge
+      revision: 464d98e0b896a12d85ffcb13388de1a6ad32d233   # = eval.benchmark_protocol.V8_REVISION
+      base_llm: Qwen/Qwen3.5-9B
+      base_llm_revision: c202236235762e1c871ad0ccb60c8ee5ba337b9a
+      disable_lora: false
+      color_slot: 1
+    astrobridge_no_lora:
+      display_name: AstroBridge (LoRA off)
+      family: astrobridge
+      repo_id: UniverseTBD/AstroBridge
+      revision: 464d98e0b896a12d85ffcb13388de1a6ad32d233
+      base_llm: Qwen/Qwen3.5-9B
+      base_llm_revision: c202236235762e1c871ad0ccb60c8ee5ba337b9a
+      disable_lora: true        # same fusion stack, LoRA adapters switched off
+      color_slot: 7
+    qwen35_9b_plot:
+      display_name: Qwen3.5-9B (plot)
+      family: native
+      hf_model_id: Qwen/Qwen3.5-9B
+      revision: c202236235762e1c871ad0ccb60c8ee5ba337b9a
+      view: plot
+      color_slot: 2
+    qwen35_9b_table:
+      display_name: Qwen3.5-9B (table)
+      family: native
+      hf_model_id: Qwen/Qwen3.5-9B
+      revision: c202236235762e1c871ad0ccb60c8ee5ba337b9a
+      view: table
+      color_slot: 2
+    gemma4_12b_plot:
+      display_name: Gemma 4 12B (plot)
+      family: native
+      hf_model_id: google/gemma-4-12B-it
+      revision: 707f0a3b8a3c7ad586ed01e27eafbad8a27dd0f7
+      view: plot
+      color_slot: 3
+    gemma4_12b_table:
+      display_name: Gemma 4 12B (table)
+      family: native
+      hf_model_id: google/gemma-4-12B-it
+      revision: 707f0a3b8a3c7ad586ed01e27eafbad8a27dd0f7
+      view: table
+      color_slot: 3
+    gemma4_31b_plot:
+      display_name: Gemma 4 31B (plot)
+      family: native
+      hf_model_id: google/gemma-4-31B-it
+      revision: 439edf5652646a0d1bd8b46bfdc1d3645761a445
+      view: plot
+      batch_size: 4
+      color_slot: 4
+    gemma4_31b_table:
+      display_name: Gemma 4 31B (table)
+      family: native
+      hf_model_id: google/gemma-4-31B-it
+      revision: 439edf5652646a0d1bd8b46bfdc1d3645761a445
+      view: table
+      batch_size: 4
+      color_slot: 4
+    qwen38_27b_plot:
+      display_name: Qwen3.8-27B (plot)
+      family: native
+      hf_model_id: Qwen/Qwen3.8-27B
+      revision: null            # not pinned by the paper's spectra suite
+      view: plot
+      batch_size: 8
+      color_slot: 5
+    muse_glimmer_30b_plot:
+      display_name: Muse Glimmer 30B (plot)
+      family: native
+      hf_model_id: meta-models/Muse-Glimmer-30B
+      revision: null            # not pinned by the paper's spectra suite
+      view: plot
+      batch_size: 8
+      color_slot: 6
