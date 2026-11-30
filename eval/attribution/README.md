@@ -94,6 +94,19 @@ python scripts/22_attribution_demo.py
 Or with make: `make attr-run MODALITY=spectra [MODEL=paper] [ARGS="--n-per-class 20"]`,
 `make attr-plot MODALITY=spectra`, `make attr-demo`.
 
+**On a separate GPU machine**, one command runs everything and packs the results:
+
+```bash
+bash scripts/23_attribution_gpu.sh            # light curves, spectra, images: every paper model, then figures
+# -> outputs/attribution_records.tar.gz (records + figures). Plotting needs no GPU, so elsewhere:
+tar xzf attribution_records.tar.gz -C some/dir
+python scripts/21_attribution_plot.py --modality spectra --root some/dir/attribution
+```
+
+All the configured weights are public (none gated) and total about 225 GB of Hugging Face cache
+(set `HF_HOME` to a large disk). Models load one at a time; Gemma 4 31B needs about 65 GB of GPU
+memory, or several GPUs via `RUN_ARGS="attribution.models.gemma4_31b_plot.device_map=auto"`.
+
 Any config value can be overridden on the command line, e.g.
 `attribution.spectra.window_angstrom=50` or `attribution.image.base_view=image_rgb`. Settings are
 frozen in each run's `run.json`; a rerun with different settings stops instead of mixing records.
